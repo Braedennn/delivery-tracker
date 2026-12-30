@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Delivery Tracker</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Deliveries">
+<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme:light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme:dark)">
+<style>
+/* Teal and orange mean boy and girl, blue means tappable, everything else is neutral. */
+:root{color-scheme:light dark;--spring:cubic-bezier(.32,.72,0,1);
+  --canvas:#f2f2f7;--card:#fff;--sheet:#f2f2f7;--cell:#fff;--ink:#000;--soft:#68686e;--line:#3c3c434a;--fill:#7676801f;--press:#7676802e;
+  --thumb:#fff;--chev:#b4b4b9;--tint:#0071e3;--boy:#008c99;--girl:#d9771e;--n1:#48484a;--n2:#aeaeb2;--red:#d70015;--on:#34c759;--toast:#1c1c1e}
+@media(prefers-color-scheme:dark){:root{
+  --canvas:#000;--card:#1c1c1e;--sheet:#1c1c1e;--cell:#2c2c2e;--ink:#fff;--soft:#a1a1a8;--line:#54545899;--fill:#7676803d;--press:#76768052;
+  --thumb:#636366;--chev:#636366;--tint:#409cff;--boy:#1fa2b0;--girl:#d9822b;--n1:#e5e5ea;--n2:#7c7c80;--red:#ff6961;--on:#30d158;--toast:#3a3a3c}}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html{background:#000;-webkit-text-size-adjust:100%}
+body{margin:0;overflow:hidden;color:var(--ink);font:17px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","Segoe UI",Roboto,system-ui,sans-serif;
+  font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
+button,input,select{font:inherit;color:inherit;font-variant-numeric:inherit;letter-spacing:inherit}
+button{cursor:pointer;touch-action:manipulation;background:none;border:0;padding:0;-webkit-user-select:none;user-select:none}
+h1,h2,h3,p,ul,fieldset{margin:0;padding:0;border:0;font-weight:inherit;font-size:inherit}
+svg{width:24px;height:24px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.soft{color:var(--soft)}
+.foot{font-size:13px;color:var(--soft);padding:8px 16px 0}
+:focus-visible{outline:3px solid var(--tint);outline-offset:2px}
+
+/* tactile press on everything tappable */
+button,.pill,.row{transition:transform .4s var(--spring),background-color .3s var(--spring),opacity .3s}
+button:active,.pill:active{transform:scale(.97);transition-duration:.12s}
+button.row:active{background:var(--press);border-radius:14px}
+
+/* the app is one fixed layer, so it can step back behind the sheet; --p is how open the sheet is, 0 to 1 */
+#app{--p:0;position:fixed;inset:0;overflow:hidden;background:var(--canvas);transform-origin:50% 0;
+  transform:translateY(calc(var(--p)*(env(safe-area-inset-top) + 10px))) scale(calc(1 - .07*var(--p)));border-radius:calc(var(--p)*22px);
+  transition:transform .5s var(--spring),border-radius .5s var(--spring)}
+#app::after{content:"";position:absolute;inset:0;z-index:9;background:#000;opacity:calc(.32*var(--p));pointer-events:none;transition:opacity .5s var(--spring)}
+#app.drag,#app.drag::after{transition:none}
+#scroll{height:100%;overflow:hidden auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding-bottom:calc(100px + env(safe-area-inset-bottom))}
+.wrap{max-width:600px;margin:0 auto;padding:0 16px}
+
+/* collapsing header */
+#bar{position:sticky;top:0;z-index:3;background:var(--canvas);padding-top:env(safe-area-inset-top);border-bottom:.5px solid transparent;transition:border-color .3s}
+#bar .wrap{display:flex;align-items:center;gap:8px;height:54px}
+#small{flex:1 0 auto;font-weight:600;opacity:0;transform:translateY(8px);transition:opacity .35s var(--spring),transform .35s var(--spring)}
+#bar.min{border-color:var(--line)}
+#bar.min #small{opacity:1;transform:none}
+#large{font-size:34px;line-height:1.15;font-weight:700;letter-spacing:-.022em;padding:2px 0 14px}
+.pill{position:relative;display:flex;align-items:center;gap:6px;height:36px;padding:0 10px 0 11px;border-radius:18px;background:var(--card);font-size:15px;font-weight:600;flex:0 1 auto}
+.pill::before{content:"";position:absolute;inset:-4px 0}
+.pill span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pill svg{width:18px;height:18px;color:var(--tint)}
+.pill .ud{width:14px;height:14px;color:var(--soft);stroke-width:2}
+.pill select{position:absolute;inset:-4px 0;width:100%;opacity:0;cursor:pointer;font-size:16px}
+.pill:has(:focus-visible){outline:3px solid var(--tint);outline-offset:2px}
+#yearPill{flex:none}#hospitalPill{max-width:200px}
+
+/* cards */
+.card{background:var(--card);border-radius:22px;padding:0 16px;margin-bottom:16px;overflow:hidden}
+.head{display:flex;align-items:center;gap:7px;padding-top:15px;font-size:15px;font-weight:600;color:var(--tint)}
+.head svg{width:20px;height:20px}
+.head .when{margin-left:auto;font-weight:400;color:var(--soft)}
+.total{display:flex;align-items:baseline;gap:6px;padding:4px 0 12px}
+.total b{font-size:60px;line-height:1.05;font-weight:700;letter-spacing:-.04em}
+.total span{font-size:17px;font-weight:600;color:var(--soft)}
+.split{border-top:.5px solid var(--line);padding:12px 0 16px}
+.ends{display:flex;justify-content:space-between;gap:12px;font-size:15px}
+.ends>div:last-child{text-align:right}
+.ends span{display:flex;align-items:center;gap:6px;color:var(--soft)}
+.ends>div:last-child span{justify-content:flex-end}
+.ends b{font-size:24px;line-height:1.2;font-weight:600;letter-spacing:-.02em}
+.ends small{font-size:15px;color:var(--soft);margin-left:5px}
+.ends small:empty{display:none}
+.key{width:9px;height:9px;border-radius:50%;background:var(--c);flex:none}
+.bar{display:flex;gap:2px;height:12px;margin-top:8px;border-radius:6px;background:var(--fill);overflow:hidden}
+.bar.on{background:none}
+.bar i{width:0;background:var(--c);transition:width .8s var(--spring)}
+.boy{--c:var(--boy)}.girl{--c:var(--girl)}.n1{--c:var(--n1)}.n2{--c:var(--n2)}
+.fact{display:flex;justify-content:space-between;border-top:.5px solid var(--line);padding:12px 0}
+.fact b{font-weight:600}
+.title{display:flex;justify-content:space-between;align-items:baseline;font-size:22px;font-weight:700;letter-spacing:-.018em;padding:10px 0 9px}
+.title button{font-size:17px;font-weight:400;color:var(--tint);letter-spacing:0;padding:6px 0 6px 16px}
+h3.title{font-size:20px}
+
+/* list rows with inset hairlines */
+.list{padding:0}
+.row{display:flex;align-items:center;gap:12px;width:100%;padding:0 0 0 16px;text-align:left}
+.row .in{flex:1;display:flex;align-items:center;gap:10px;min-height:52px;padding:10px 14px 10px 0}
+.row+.row .in{border-top:.5px solid var(--line)}
+.row .txt{flex:1;overflow-wrap:anywhere}
+.row .txt b{display:block;font-weight:600}
+.row .txt span{display:block;font-size:15px;color:var(--soft)}
+.row .end{color:var(--soft);font-size:15px;white-space:nowrap}
+.row .go{width:15px;height:15px;stroke-width:2.5;color:var(--chev);margin-left:-3px}
+.row.act{color:var(--tint)}
+/* a small ring: how many babies, and the boy to girl share */
+.ring{flex:none;position:relative;display:grid;place-items:center;width:38px;height:38px;border-radius:50%;font-size:15px;font-weight:600;background:conic-gradient(var(--boy) calc(var(--share)*1%),var(--girl) 0)}
+.ring::before{content:"";position:absolute;inset:4px;border-radius:50%;background:var(--card)}
+.ring span{position:relative}
+.note{padding:14px 16px;font-size:15px}
+.note b{display:block;font-size:17px;font-weight:600;margin-bottom:2px}
+@media(display-mode:standalone){.install{display:none}}
+#rename input{flex:1;height:32px;padding:0;border:0;background:none;outline-offset:4px;border-radius:4px}
+#rename button{color:var(--tint);font-weight:600;min-height:44px;padding:0 4px}
+.txtin{outline:0}
+
+/* bottom bar */
+nav{position:absolute;inset:auto 0 0;z-index:4;background:var(--card);border-top:.5px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav .wrap{display:flex;align-items:center;height:72px;gap:4px;padding:0 16px 0 8px}
+nav [data-view]{width:84px;height:60px;display:grid;justify-items:center;align-content:center;gap:2px;font-size:12px;font-weight:500;color:var(--soft)}
+nav [aria-current]{color:var(--tint)}
+.main{display:flex;align-items:center;justify-content:center;gap:6px;height:52px;border-radius:26px;background:#0071e3;color:#fff;font-weight:600}
+.main svg{width:22px;height:22px;stroke-width:2.25}
+#open{margin-left:auto;padding:0 26px 0 20px}
+
+/* sheet */
+dialog{position:fixed;inset:auto 0 0;width:100%;max-width:600px;height:auto;max-height:calc(100vh - 26px);max-height:calc(100dvh - 26px - env(safe-area-inset-top));margin:0 auto;padding:0;border:0;border-radius:22px 22px 0 0;background:var(--sheet);color:var(--ink);overflow:hidden}
+dialog.large{height:calc(100vh - 26px);height:calc(100dvh - 26px - env(safe-area-inset-top))}
+dialog[open]{display:flex}
+dialog::backdrop{background:transparent}
+#form{display:flex;flex-direction:column;width:100%}
+#handle{flex:none;position:relative;display:flex;align-items:center;justify-content:space-between;padding:20px 16px 10px;touch-action:none;cursor:grab;-webkit-user-select:none;user-select:none}
+#grab{position:absolute;top:0;left:50%;width:80px;height:20px;margin-left:-40px;cursor:grab}
+#grab::before{content:"";position:absolute;top:7px;left:22px;width:36px;height:5px;border-radius:3px;background:var(--chev)}
+#handle h2{font-size:22px;font-weight:700;letter-spacing:-.018em}
+#handle h2:focus{outline:0}
+#cancel{position:relative;width:32px;height:32px;border-radius:50%;background:var(--fill);color:var(--soft);display:grid;place-items:center}
+#cancel::before{content:"";position:absolute;inset:-6px}
+#cancel svg{width:16px;height:16px;stroke-width:2.75}
+.fields{flex:1 1 auto;overflow-y:auto;overscroll-behavior:contain;padding:4px 16px 14px}
+.group{background:var(--cell);border-radius:20px;margin-top:14px;overflow:hidden;padding-left:16px}
+.line{display:flex;align-items:center;gap:12px;min-height:56px;padding:7px 12px 7px 0;border-top:.5px solid var(--line)}
+.group>:first-child,.group>:first-child>.line:first-child{border-top:0}
+.ld[hidden]+#first>.line{border-top:0}
+.line>.name{flex:0 0 74px}
+.line .seg{flex:1}
+.name small{display:block;font-size:13px;color:var(--soft);line-height:1.1}
+
+/* segmented control: the thumb glides to whichever segment is checked, and waits small and unseen in the middle until one is */
+.seg{--n:2;--i:.5;position:relative;display:flex;padding:2px;border-radius:12px;background:var(--fill)}
+.seg.three{--n:3;--i:1}
+.seg:has(label:nth-of-type(1) input:checked){--i:0}
+.seg:has(label:nth-of-type(2) input:checked){--i:1}
+.seg:has(label:nth-of-type(3) input:checked){--i:2}
+.seg::before{content:"";position:absolute;top:2px;bottom:2px;left:2px;width:calc((100% - 4px)/var(--n));border-radius:10px;background:var(--thumb);transform:translateX(calc(var(--i)*100%));transition:transform .45s var(--spring),opacity .25s}
+.seg:not(:has(input:checked))::before{opacity:0;transform:translateX(calc(var(--i)*100%)) scale(.7)}
+.seg label{flex:1 1 0;position:relative}
+.seg input{position:absolute;inset:-3px 0;width:100%;height:calc(100% + 6px);margin:0;opacity:0;cursor:pointer}
+.seg span{position:relative;display:flex;align-items:center;justify-content:center;gap:7px;height:40px;font-size:15px;font-weight:500;white-space:nowrap;pointer-events:none;transition:transform .4s var(--spring)}
+.seg input:checked+span{font-weight:600}
+.seg label:active span{transform:scale(.95)}
+.seg input:focus-visible+span{outline:3px solid var(--tint);border-radius:10px}
+.seg.three{border-radius:13px}.seg.three span{height:42px}
+
+/* iOS switch */
+.toggle{position:relative;cursor:pointer}
+.toggle input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.toggle .name{flex:1}
+.switch{flex:none;width:51px;height:31px;border-radius:16px;background:var(--press);transition:background-color .35s var(--spring)}
+.switch::before{content:"";display:block;width:27px;height:27px;margin:2px;border-radius:14px;background:#fff;transition:transform .4s var(--spring),width .3s var(--spring)}
+.toggle:active .switch::before{width:32px}
+input:checked+.switch{background:var(--on)}
+input:checked+.switch::before{transform:translateX(20px)}
+.toggle:active input:checked+.switch::before{transform:translateX(15px)}
+input:focus-visible+.switch{outline:3px solid var(--tint);outline-offset:2px}
+#extra{display:grid;grid-template-rows:0fr;transition:grid-template-rows .45s var(--spring)}
+#extra.on{grid-template-rows:1fr}
+#rows{overflow:hidden}
+.drop{flex:none;width:32px;height:44px;margin:0 -6px 0 -8px;color:var(--red);display:grid;place-items:center}
+.drop.off{visibility:hidden}
+.drop svg{width:22px;height:22px}
+.field{height:36px;padding:0 12px;border:0;border-radius:10px;background:var(--fill);font-size:16px;-webkit-appearance:none;appearance:none}
+.line .push{margin-left:auto}
+select.field{field-sizing:content;max-width:220px;padding-right:30px;background:var(--fill) no-repeat;background-image:linear-gradient(45deg,transparent 50%,var(--tint) 50%),linear-gradient(-45deg,transparent 50%,var(--tint) 50%);background-position:right 16px center,right 11px center;background-size:5px 5px;text-overflow:ellipsis;color:var(--tint);font-weight:600;text-align:right}
+select.field option{color:var(--ink);background:var(--cell)}
+#hospitalLine{flex-wrap:wrap}
+#newHospital{flex:1 1 0}
+#hospital:not([hidden])~#newHospital{flex-basis:100%}
+.bottom{flex:none;padding:10px 16px calc(14px + env(safe-area-inset-bottom));border-top:.5px solid var(--line)}
+.bottom>div{display:flex;gap:10px}
+.bottom .main{flex:1}
+#del{width:52px;height:52px;border-radius:50%;background:var(--fill);color:var(--red);display:grid;place-items:center}
+#problem{color:var(--red);font-size:15px;font-weight:500;text-align:center;padding-bottom:9px}
+#problem:empty{display:none}
+
+#toast{position:absolute;z-index:5;left:16px;right:16px;bottom:calc(84px + env(safe-area-inset-bottom));max-width:420px;margin:0 auto;display:flex;align-items:center;gap:8px;min-height:50px;padding:3px 6px 3px 20px;border-radius:25px;background:var(--toast);color:#fff;font-size:15px;font-weight:500;transition:transform .5s var(--spring),opacity .3s,visibility .3s}
+#toast.off{transform:translateY(24px) scale(.94);opacity:0;visibility:hidden}
+#toast span{flex:1;padding:7px 0;overflow-wrap:anywhere}
+#undo{min-height:44px;padding:0 14px;font-weight:600;color:#6cb8ff}
+@media(max-width:350px){.pill>svg:first-child{display:none}.seg span{font-size:13.5px}.line>.name{flex-basis:62px}#open{padding:0 20px 0 14px}nav [data-view]{width:72px}}
+@media(prefers-reduced-motion:reduce){*,::before,::after{transition-duration:.01ms!important}#app{transform:none;border-radius:0}}
+</style>
+</head>
+<body>
+<svg hidden>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="3.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></symbol>
+  <symbol id="i-hosp" viewBox="0 0 24 24"><path d="M5 21V6a2.5 2.5 0 0 1 2.5-2.5h9A2.5 2.5 0 0 1 19 6v15M3 21h18M12 7v5M9.500 9.500h5M10 21v-4h4v4"/></symbol>
+  <symbol id="i-ud" viewBox="0 0 24 24"><path d="m7 9 5-5 5 5M7 15l5 5 5-5"/></symbol>
+  <symbol id="i-go" viewBox="0 0 24 24"><path d="m8 4 8 8-8 8"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 4.500v15M4.500 12h15"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M5 20v-7M12 20V4M19 20v-11"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.500 6h.01M4.500 12h.01M4.500 18h.01"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20S3.500 15.200 3.500 9.200A4.600 4.600 0 0 1 12 6.700a4.600 4.600 0 0 1 8.500 2.500C20.500 15.200 12 20 12 20Z"/></symbol>
+  <symbol id="i-bed" viewBox="0 0 24 24"><path d="M3 19V6M3 16h18v3M21 16v-2.500a3.500 3.500 0 0 0-3.500-3.500H11v6"/><circle cx="7" cy="11.500" r="1.750"/></symbol>
+  <symbol id="i-baby" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M9 11h.01M15 11h.01M9.500 15a3.600 3.600 0 0 0 5 0M12 3.500c-1 1.500 0 2.700 1.200 2.500"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 15V3.500M8 7l4-4 4 4M7 11H5.500v9.500h13V11H17"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 3.500V15M8 11.500l4 4 4-4M7 9H5.500v11.500h13V9H17"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 6.500h16M9 6.500V4h6v2.500M6 6.500l1 14h10l1-14M10 11v5.500M14 11v5.500"/></symbol>
+</svg>
+
+<div id="app">
+  <div id="scroll">
+    <header id="bar"><div class="wrap">
+      <span id="small" aria-hidden="true"></span>
+      <label class="pill" id="yearPill"><svg><use href="#i-cal"/></svg><span id="yearText"></span><svg class="ud"><use href="#i-ud"/></svg><select id="year" aria-label="Year"></select></label>
+      <label class="pill" id="hospitalPill"><svg><use href="#i-hosp"/></svg><span id="switchText"></span><svg class="ud"><use href="#i-ud"/></svg><select id="switcher" aria-label="Hospital"></select></label>
+    </div></header>
+    <main class="wrap">
+      <h1 id="large"></h1>
+      <div id="view-summary">
+        <div class="card note install"><b>Add to your Home Screen first</b><span class="soft">Then open it from there before you log anything. iPhone: tap Share, then Add to Home Screen. Android: open the menu, then Add to Home screen.</span></div>
+        <section class="card">
+          <h2 class="head"><svg><use href="#i-heart"/></svg>Deliveries<span class="when"></span></h2>
+          <p class="total"><b id="n-ld"></b><span id="u-ld"></span></p>
+          <div id="s-ld"></div><div id="s-type"></div><div id="s-role"></div>
+          <p class="fact">Babies delivered<b id="n-babies"></b></p><p class="fact">Twins or more<b id="n-multiples"></b></p>
+        </section>
+        <section class="card"><h2 class="head"><svg><use href="#i-bed"/></svg>Postpartum<span class="when"></span></h2><p class="total"><b id="n-pp"></b><span id="u-pp"></span></p><div id="s-pp"></div></section>
+        <section class="card"><h2 class="head"><svg><use href="#i-baby"/></svg>Nursery/NICU<span class="when"></span></h2><p class="total"><b id="n-nursery"></b><span id="u-nursery"></span></p><div id="s-nursery"></div></section>
+        <section id="recent"></section>
+        <section id="hospitalCard"></section>
+        <h2 class="title">Backup</h2>
+        <div class="card list" style="margin:0">
+          <button class="row act" id="backup"><span class="in"><svg><use href="#i-up"/></svg>Save a Backup</span></button>
+          <button class="row act" id="restore"><span class="in"><svg><use href="#i-down"/></svg>Restore a Backup</span></button>
+        </div>
+        <p class="foot">Entries are stored only on this phone. Save a backup now and then in case it's lost. <span id="lastBackup"></span></p>
+        <input type="file" id="file" accept=".json,application/json" hidden>
+      </div>
+      <div id="view-entries" hidden></div>
+    </main>
+  </div>
+  <nav aria-label="Main"><div class="wrap">
+    <button data-view="summary"><svg><use href="#i-chart"/></svg>Summary</button>
+    <button data-view="entries"><svg><use href="#i-list"/></svg>Entries</button>
+    <button class="main" id="open"><svg><use href="#i-plus"/></svg>Log</button>
+  </div></nav>
+  <div id="toast" class="off" role="status"><span></span><button id="undo">Undo</button></div>
+</div>
+
+<dialog id="sheet" aria-labelledby="sheetTitle"><form id="form" novalidate>
+  <div id="handle"><button type="button" id="grab" aria-label="Resize sheet"></button><h2 id="sheetTitle" tabindex="-1" autofocus></h2><button type="button" id="cancel" aria-label="Close"><svg><use href="#i-x"/></svg></button></div>
+  <div class="fields">
+    <div class="seg three" role="group" aria-label="Unit">
+      <label><input type="radio" name="unit" value="ld"><span>L&amp;D</span></label>
+      <label><input type="radio" name="unit" value="pp"><span>Postpartum</span></label>
+      <label><input type="radio" name="unit" value="nursery"><span>Nursery/NICU</span></label></div>
+    <div class="group">
+      <div class="ld">
+        <div class="line"><span class="name">Role</span><div class="seg" role="group" aria-label="Your role">
+          <label><input type="radio" name="role" value="labor"><span>Labor Nurse</span></label>
+          <label><input type="radio" name="role" value="baby"><span>Baby Nurse</span></label></div></div>
+        <div class="line"><span class="name">Delivery</span><div class="seg" role="group" aria-label="Delivery type">
+          <label><input type="radio" name="type" value="vaginal"><span>Vaginal</span></label>
+          <label><input type="radio" name="type" value="csection"><span>C-Section</span></label></div></div>
+      </div>
+      <div id="first"></div>
+      <label class="line toggle"><span class="name"><span id="multiName"></span><small id="multiHint" aria-live="polite"></small></span><input type="checkbox" role="switch" id="multi" aria-labelledby="multiName"><span class="switch"></span></label>
+      <div id="extra"><div id="rows"></div></div>
+    </div>
+    <div class="group">
+      <div class="line" id="hospitalLine"><label class="name" for="hospital" id="hospitalLabel">Hospital</label><select class="field push" id="hospital"></select><input type="text" class="field" id="newHospital" placeholder="Hospital name" aria-label="New hospital name" maxlength="60" autocomplete="off"></div>
+      <div class="line"><label class="name" for="date">Date</label><input type="date" class="field push" id="date"></div>
+    </div>
+  </div>
+  <div class="bottom"><p id="problem" role="alert"></p><div><button type="button" id="del" aria-label="Delete entry"><svg><use href="#i-trash"/></svg></button><button class="main" id="save"></button></div></div>
+</form></dialog>
+
+<script>
+// #region logic (test.mjs runs this block in Node, so no DOM in here)
+// entry: {id, date:'YYYY-MM-DD', hospital, unit:'ld'|'pp'|'nursery', boys, girls, and for ld: role:'labor'|'baby', type:'vaginal'|'csection'}
+function problem(e) {
+  if (!e || typeof e !== 'object') return 'Not an entry.';
+  if (!['ld', 'pp', 'nursery'].includes(e.unit)) return 'Choose where you worked.';
+  if (e.unit === 'ld' && !['labor', 'baby'].includes(e.role)) return 'Choose labor nurse or baby nurse.';
+  if (e.unit === 'ld' && !['vaginal', 'csection'].includes(e.type)) return 'Choose vaginal or C-section.';
+  if (![e.boys, e.girls].every(n => Number.isInteger(n) && n >= 0 && n < 100) || e.boys + e.girls < 1) return 'Tap Boy or Girl for each baby.';
+  if (!/^\d{4}-\d\d-\d\d$/.test(e.date) || isNaN(Date.parse(e.date))) return 'Choose a date.';
+  if (typeof e.hospital !== 'string' || !e.hospital.trim()) return 'Enter the hospital name.';
+  return '';
+}
+function tally(list) {
+  const t = {deliveries: 0, multiples: 0, vaginal: 0, csection: 0, labor: 0, baby: 0,
+    ld: {boys: 0, girls: 0}, pp: {boys: 0, girls: 0}, nursery: {boys: 0, girls: 0}};
+  for (const e of list) {
+    t[e.unit].boys += e.boys;
+    t[e.unit].girls += e.girls;
+    if (e.unit !== 'ld') continue;
+    t.deliveries++; t[e.type]++; t[e.role]++;
+    if (e.boys + e.girls > 1) t.multiples++;
+  }
+  return t;
+}
+const filterEntries = (list, year, hospital) =>
+  list.filter(e => (!year || e.date.startsWith(year)) && (!hospital || e.hospital === hospital));
+// Restoring never overwrites or duplicates what is already on the phone.
+function merge(list, incoming) {
+  const have = new Set(list.map(e => e.id)), added = [];
+  for (const e of Array.isArray(incoming) ? incoming : []) {
+    if (problem(e) || typeof e.id !== 'string' || have.has(e.id)) continue;
+    have.add(e.id); added.push(e);
+  }
+  return [...list, ...added];
+}
+// #endregion
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+const clean = s => s.trim().replace(/\s+/g, ' ').slice(0, 60);
+const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const showDate = (day, opts) => new Date(day + 'T12:00').toLocaleDateString('en-US', opts);
+const icon = (name, cls = '') => `<svg class="${cls}"><use href="#i-${name}"/></svg>`;
+const KEY = 'deliveries';
+const calm = matchMedia('(prefers-reduced-motion:reduce)');
+const spring = (el, frames, ms) => el.animate(frames, {duration: calm.matches ? 1 : ms, easing: 'cubic-bezier(.32,.72,0,1)'});
+
+let entries = [], view = 'summary', hospital = '', thisYear = localDay().slice(0, 4), year = thisYear;
+let editId = null, babies = [], dateTouched = false, undoTo = null, toastTimer, closeTimer, closing = false, drag = null;
+
+/* ---------- storage ---------- */
+function load() {
+  let raw = null;
+  try { raw = localStorage.getItem(KEY); entries = raw ? merge([], JSON.parse(raw)) : []; }
+  catch { entries = []; if (raw) localStorage.setItem(KEY + '-unreadable', raw); } // keep it, the next save would replace it
+}
+function store(next) {
+  try { localStorage.setItem(KEY, JSON.stringify(next)); }
+  catch {
+    $('problem').textContent = "Couldn't save. This browser is blocking storage or is full. Turn off private browsing and try again.";
+    toast("Couldn't save. Storage is blocked or full."); return false;
+  }
+  entries = next;
+  navigator.storage?.persist?.();
+  return true;
+}
+// Pass the entries as they were before the change to offer Undo.
+function toast(text, before = null) {
+  undoTo = before;
+  $('toast').firstChild.textContent = text;
+  $('undo').hidden = !before;
+  $('toast').classList.remove('off');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('toast').classList.add('off'), before ? 6000 : 3500);
+}
+$('undo').onclick = () => { if (undoTo && store(undoTo)) { render(); toast('Undone'); } };
+
+const byDate = list => list.map((e, i) => [e, i]).sort((a, b) => a[0].date.localeCompare(b[0].date) || a[1] - b[1]).map(x => x[0]);
+const hospitals = () => [...new Set(entries.map(e => e.hospital))].sort((a, b) => a.localeCompare(b));
+
+/* ---------- summary: split bars are built once, then only numbers and widths change so they glide between filters ---------- */
+for (const [id, a, aClass, b, bClass] of [['ld', 'Boys', 'boy', 'Girls', 'girl'], ['type', 'Vaginal', 'n1', 'C-Section', 'n2'], ['role', 'Labor Nurse', 'n1', 'Baby Nurse', 'n2'], ['pp', 'Boys', 'boy', 'Girls', 'girl'], ['nursery', 'Boys', 'boy', 'Girls', 'girl']]) {
+  $('s-' + id).className = 'split';
+  $('s-' + id).innerHTML = `<div class="ends"><div><span><i class="key ${aClass}"></i>${a}</span><b></b><small></small></div><div><span>${b}<i class="key ${bClass}"></i></span><b></b><small></small></div></div>
+    <div class="bar" aria-hidden="true"><i class="${aClass}"></i><i class="${bClass}"></i></div>`;
+}
+function setSplit(id, a, b) {
+  const box = $('s-' + id), n = a + b, pa = n ? Math.round(a / n * 100) : 0;
+  const [na, nb] = box.querySelectorAll('b'), [ta, tb] = box.querySelectorAll('small'), [ba, bb] = box.querySelectorAll('.bar i');
+  na.textContent = a; nb.textContent = b;
+  ta.textContent = n ? pa + '%' : ''; tb.textContent = n ? 100 - pa + '%' : '';
+  ba.style.width = n ? a / n * 100 + '%' : 0; bb.style.width = n ? b / n * 100 + '%' : 0;
+  box.querySelector('.bar').classList.toggle('on', n > 0);
+}
+const sexes = e => { const s = [e.boys && (e.boys > 1 ? e.boys + ' boys' : 'boy'), e.girls && (e.girls > 1 ? e.girls + ' girls' : 'girl')].filter(Boolean).join(' and '); return s[0].toUpperCase() + s.slice(1); };
+const kind = e => e.unit === 'pp' ? 'Postpartum' : e.unit === 'nursery' ? 'Nursery/NICU' : `${e.type === 'vaginal' ? 'Vaginal' : 'C-Section'}, ${e.role === 'labor' ? 'Labor' : 'Baby'} Nurse`;
+const rows = list => `<div class="card list">${list.map(e => `<button class="row" data-id="${esc(e.id)}"><span class="ring" style="--share:${e.boys / (e.boys + e.girls) * 100}" aria-hidden="true"><span>${e.boys + e.girls}</span></span>
+  <span class="in"><span class="txt"><b>${sexes(e)}</b><span>${kind(e)}</span><span>${esc(e.hospital)}</span></span><span class="end">${showDate(e.date, {month: 'short', day: 'numeric'})}</span>${icon('go', 'go')}</span></button>`).join('')}</div>`;
+
+function render() {
+  const hs = hospitals(), years = [...new Set([thisYear, ...entries.map(e => e.date.slice(0, 4))])].sort().reverse();
+  if (!hs.includes(hospital)) hospital = '';
+  if (year && !years.includes(year)) year = thisYear;
+  $('year').innerHTML = years.map(y => `<option>${y}</option>`).join('') + '<option value="">All Years</option>';
+  $('switcher').innerHTML = '<option value="">All Hospitals</option>' + hs.map(h => `<option>${esc(h)}</option>`).join('');
+  $('year').value = year; $('switcher').value = hospital;
+  $('yearText').textContent = year || 'All Years'; $('switchText').textContent = hospital || 'All Hospitals';
+
+  const list = filterEntries(entries, year, hospital), t = tally(list), sum = u => t[u].boys + t[u].girls;
+  document.querySelectorAll('.head .when').forEach(w => w.textContent = year || 'All Years');
+  $('n-ld').textContent = t.deliveries; $('u-ld').textContent = t.deliveries === 1 ? 'delivery' : 'deliveries';
+  $('n-babies').textContent = sum('ld'); $('n-multiples').textContent = t.multiples;
+  for (const u of ['pp', 'nursery']) { $('n-' + u).textContent = sum(u); $('u-' + u).textContent = sum(u) === 1 ? 'baby' : 'babies'; }
+  setSplit('type', t.vaginal, t.csection);
+  setSplit('role', t.labor, t.baby);
+  for (const u of ['ld', 'pp', 'nursery']) setSplit(u, t[u].boys, t[u].girls);
+
+  const ordered = byDate(list).reverse();
+  $('recent').innerHTML = `<h2 class="title">Recent${ordered.length > 4 ? '<button data-all>Show All</button>' : ''}</h2>` + (ordered.length ? rows(ordered.slice(0, 4)) : `<p class="card note soft">${entries.length ? 'No entries for this year and hospital.' : 'No entries yet. Tap Log after your next delivery.'}</p>`);
+  $('hospitalCard').innerHTML = !hs.length ? '' : hospital
+    ? `<h2 class="title">Hospital Name</h2><form class="card list" id="rename"><div class="row"><div class="in"><input type="text" value="${esc(hospital)}" aria-label="Hospital name" maxlength="60" autocomplete="off"><button>Rename</button></div></div></form>`
+    : `<h2 class="title">Hospitals</h2><div class="card list">${hs.map(h => {
+        const s = tally(list.filter(e => e.hospital === h)), cared = s.pp.boys + s.pp.girls + s.nursery.boys + s.nursery.girls;
+        return `<button class="row" data-h="${esc(h)}"><span class="in"><span class="txt"><b>${esc(h)}</b><span>${plural(s.deliveries, 'delivery', 'deliveries')}, ${plural(cared, 'baby', 'babies')} cared for</span></span>${icon('go', 'go')}</span></button>`;
+      }).join('')}</div>`;
+  let b = null; try { b = localStorage.getItem('lastBackup'); } catch {}
+  $('lastBackup').textContent = b ? `Last backup: ${showDate(b, {month: 'long', day: 'numeric', year: 'numeric'})}.` : 'No backup saved yet.';
+
+  const months = Map.groupBy ? Map.groupBy(ordered, e => e.date.slice(0, 7)) : ordered.reduce((m, e) => m.set(e.date.slice(0, 7), [...(m.get(e.date.slice(0, 7)) || []), e]), new Map());
+  $('view-entries').innerHTML = [...months.values()].map(l => `<h3 class="title">${showDate(l[0].date, {month: 'long', year: 'numeric'})}</h3>${rows(l)}`).join('')
+    || `<p class="card note soft">${entries.length ? 'No entries for this year and hospital.' : 'No entries yet. Tap Log after your next delivery.'}</p>`;
+  for (const v of ['summary', 'entries']) $('view-' + v).hidden = v !== view;
+  $('large').textContent = $('small').textContent = view === 'summary' ? 'Summary' : 'Entries';
+  document.querySelectorAll('nav [data-view]').forEach(x => x.dataset.view === view ? x.setAttribute('aria-current', 'page') : x.removeAttribute('aria-current'));
+}
+function show(v) {
+  const moved = v !== view;
+  view = v; render();
+  $('scroll').scrollTo({top: 0, behavior: moved || calm.matches ? 'auto' : 'smooth'}); // tapping the current tab scrolls up, as on iOS
+  if (moved) spring($('view-' + v), [{opacity: 0, transform: 'translateY(10px)'}, {opacity: 1, transform: 'none'}], 450);
+}
+// the large title scrolls under the bar and hands over to the small one
+new IntersectionObserver(([x]) => $('bar').classList.toggle('min', !x.isIntersecting), {root: $('scroll'), rootMargin: '-76px 0px 0px'}).observe($('large'));
+$('year').onchange = () => { year = $('year').value; render(); };
+$('switcher').onchange = () => { hospital = $('switcher').value; render(); };
+$('hospitalCard').onclick = ev => { const b = ev.target.closest('[data-h]'); if (b) { hospital = b.dataset.h; render(); $('scroll').scrollTo({top: 0, behavior: calm.matches ? 'auto' : 'smooth'}); $('switcher').focus({preventScroll: true}); } };
+$('hospitalCard').addEventListener('submit', ev => {
+  ev.preventDefault();
+  const from = hospital, to = clean(ev.target.querySelector('input').value), before = entries, joins = hospitals().includes(to);
+  if (!to || to === from || !store(entries.map(e => e.hospital === from ? {...e, hospital: to} : e))) return;
+  hospital = to; render(); toast(joins ? `Combined with ${to}` : `Renamed to ${to}`, before);
+});
+$('scroll').addEventListener('click', ev => {
+  if (ev.target.closest('[data-all]')) return show('entries');
+  const id = ev.target.closest('[data-id]')?.dataset.id;
+  if (id) openSheet(entries.find(e => e.id === id));
+});
+document.querySelector('nav').onclick = ev => { const v = ev.target.closest('[data-view]')?.dataset.view; if (v) show(v); };
+
+/* ---------- sheet: open, close, drag between the fitted and full-height detents ---------- */
+const sheet = $('sheet'), back = p => $('app').style.setProperty('--p', p);
+function presentSheet() {
+  clearTimeout(closeTimer); closing = false;
+  sheet.classList.remove('large'); sheet.style.height = sheet.style.transform = '';
+  if (!sheet.open) sheet.showModal();
+  spring(sheet, [{transform: 'translateY(100%)'}, {transform: 'none'}], 520);
+  back(1);
+}
+function closeSheet() {
+  if (closing) return;
+  closing = true; back(0);
+  const from = getComputedStyle(sheet).transform;
+  sheet.style.transform = 'translateY(100%)';
+  spring(sheet, [{transform: from}, {transform: 'translateY(100%)'}], 380);
+  closeTimer = setTimeout(() => sheet.close(), calm.matches ? 0 : 370); // a timer, because animation events stop while the app is in the background
+}
+sheet.addEventListener('close', () => { if (!sheet.open) { closing = false; back(0); } }); // can arrive late, after a quick reopen
+sheet.addEventListener('cancel', ev => { if (ev.target === sheet) { ev.preventDefault(); closeSheet(); } });
+sheet.addEventListener('click', ev => { if (ev.target === sheet) closeSheet(); });
+function settle(large, dy = 0) {
+  const from = {height: sheet.offsetHeight + 'px', transform: `translateY(${Math.max(0, dy)}px)`};
+  sheet.style.height = sheet.style.transform = '';
+  sheet.classList.toggle('large', large);
+  spring(sheet, [from, {height: sheet.offsetHeight + 'px', transform: 'translateY(0)'}], 480);
+  back(1);
+}
+$('handle').onpointerdown = ev => {
+  if (closing || ev.button || ev.target.closest('#cancel')) return;
+  sheet.getAnimations().forEach(a => a.finish());
+  drag = {y: ev.clientY, last: ev.clientY, t: ev.timeStamp, v: 0, dy: 0, h: sheet.offsetHeight, grab: ev.target.id === 'grab'};
+  try { $('handle').setPointerCapture(ev.pointerId); } catch {}
+  $('app').classList.add('drag');
+};
+$('handle').onpointermove = ev => {
+  if (!drag) return;
+  const d = drag;
+  d.v = (ev.clientY - d.last) / Math.max(1, ev.timeStamp - d.t); d.last = ev.clientY; d.t = ev.timeStamp; d.dy = ev.clientY - d.y;
+  sheet.style.height = d.dy < 0 ? d.h - d.dy + 'px' : ''; // max-height stops it at the top
+  sheet.style.transform = d.dy > 0 ? `translateY(${d.dy}px)` : '';
+  back(1 - Math.min(1, Math.max(0, d.dy) / d.h));
+};
+$('handle').onpointerup = $('handle').onpointercancel = ev => {
+  if (!drag) return;
+  const {dy, v, h, grab} = drag, large = sheet.classList.contains('large');
+  drag = null; $('app').classList.remove('drag');
+  if (ev.type === 'pointercancel') return settle(large, dy);
+  if (Math.abs(dy) < 4) return settle(grab ? !large : large, dy);
+  if (dy > h * (large ? .55 : .3) || (v > .6 && dy > 0 && !large)) return closeSheet();
+  settle(dy < 0 ? large || dy < -40 || v < -.4 : large && !(dy > 60 || v > .4), dy);
+};
+$('grab').onclick = ev => { if (!ev.detail) settle(!sheet.classList.contains('large')); }; // keyboard only, pointers are handled above
+
+/* ---------- logging form ---------- */
+const radio = (name, v) => {
+  if (v === undefined) return document.querySelector(`[name=${name}]:checked`)?.value;
+  document.querySelectorAll(`[name=${name}]`).forEach(r => r.checked = r.value === v);
+};
+const sexRow = i => `<div class="line"><span class="name"></span><div class="seg" role="group" aria-label="Baby ${i + 1}">${['boy', 'girl'].map(s => `<label><input type="radio" name="sex${i}" id="sex${i}${s}" value="${s}"><span><i class="key ${s}"></i>${s === 'boy' ? 'Boy' : 'Girl'}</span></label>`).join('')}</div>${i ? `<button type="button" class="drop" data-drop="${i}" aria-label="Remove baby ${i + 1}">${icon('minus')}</button>` : ''}</div>`;
+$('first').innerHTML = sexRow(0);
+// Rows are added and removed one at a time, never rebuilt, so the segment thumbs keep gliding.
+function renderSheet() {
+  const ld = radio('unit') === 'ld', multi = $('multi').checked, n = babies.filter(Boolean).length, box = $('rows');
+  document.querySelector('.ld').hidden = !ld;
+  while (box.children.length < babies.length) { // one blank row always waits at the end, so each extra baby is a single tap
+    box.insertAdjacentHTML('beforeend', sexRow(box.children.length + 1));
+    if (box.children.length > 1 && !closing && sheet.open) spring(box.lastChild, [{height: 0, minHeight: 0, opacity: 0}, {height: box.lastChild.offsetHeight + 'px', minHeight: 0, opacity: 1}], 420);
+  }
+  while (box.children.length > babies.length) box.lastChild.remove();
+  [$('first').firstChild, ...box.children].forEach((row, i) => {
+    radio('sex' + i, babies[i] ?? '');
+    row.querySelector('.name').innerHTML = (i || multi ? `Baby ${i + 1}` : 'Baby') + (i > 1 && !babies[i] ? '<small>if any</small>' : '');
+    if (i) row.querySelector('.drop').classList.toggle('off', !babies[i]);
+  });
+  $('multiName').textContent = ld ? 'Multiples' : 'More Than One Baby';
+  $('multiHint').textContent = !multi || n < 2 ? '' : ld ? {2: 'Twins', 3: 'Triplets', 4: 'Quadruplets'}[n] || `${n} babies` : `${n} babies`;
+  $('extra').classList.toggle('on', multi); $('extra').inert = !multi;
+  $('newHospital').hidden = !!$('hospital').value;
+}
+function openSheet(e) {
+  if (sheet.open && !closing) return;
+  const last = entries.at(-1), hs = hospitals();
+  editId = e?.id ?? null; dateTouched = false;
+  babies = e ? [...Array(e.boys).fill('boy'), ...Array(e.girls).fill('girl')] : [null];
+  $('rows').innerHTML = '';
+  $('multi').checked = babies.length > 1;
+  radio('unit', e?.unit ?? last?.unit ?? 'ld'); // unit and hospital carry over; role, type and sex are picked fresh each time
+  radio('role', e?.role ?? ''); radio('type', e?.type ?? '');
+  $('hospital').innerHTML = hs.map(h => `<option>${esc(h)}</option>`).join('') + '<option value="">Add Hospital…</option>';
+  $('hospital').value = e?.hospital ?? (hospital || last?.hospital || '');
+  $('hospital').hidden = !hs.length;
+  $('hospitalLabel').htmlFor = hs.length ? 'hospital' : 'newHospital';
+  $('date').max = localDay(); $('date').value = e?.date ?? localDay();
+  $('newHospital').value = ''; $('problem').textContent = '';
+  $('sheetTitle').textContent = e ? 'Edit Entry' : 'New Entry';
+  $('save').textContent = e ? 'Save Changes' : 'Save Entry';
+  $('del').hidden = !e;
+  renderSheet();
+  $('toast').classList.add('off');
+  presentSheet();
+  document.querySelector('.fields').scrollTop = 0;
+}
+$('open').onclick = () => openSheet();
+$('cancel').onclick = closeSheet;
+$('date').oninput = () => dateTouched = true;
+$('form').addEventListener('change', ev => {
+  const m = ev.target.name?.match(/^sex(\d+)$/);
+  if (m) babies[+m[1]] = ev.target.value;
+  if (ev.target.id === 'multi' && !ev.target.checked) babies.length = 1;
+  renderSheet();
+  if (ev.target.id === 'hospital' && !ev.target.value) $('newHospital').focus();
+  if ($('problem').textContent) $('problem').textContent = check(draft());
+});
+$('rows').onclick = ev => { const i = +ev.target.closest('[data-drop]')?.dataset.drop; if (i) { babies.splice(i, 1); renderSheet(); $(`sex${babies.length}boy`)?.focus({preventScroll: true}); } };
+function draft() {
+  const unit = radio('unit'), typed = clean($('newHospital').value), count = s => babies.filter(b => b === s).length;
+  return {
+    id: editId ?? Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+    date: $('date').value, unit, boys: count('boy'), girls: count('girl'),
+    hospital: $('hospital').value || hospitals().find(h => h.toLowerCase() === typed.toLowerCase()) || typed,
+    ...(unit === 'ld' && {role: radio('role'), type: radio('type')}),
+  };
+}
+function check(e) {
+  return problem({...e, boys: 1}) // everything except the babies, which get more specific messages here
+    || (!babies[0] && ($('multi').checked ? 'Choose boy or girl for baby 1.' : 'Choose boy or girl.'))
+    || ($('multi').checked && babies.length < 2 && 'Choose boy or girl for baby 2, or turn the switch off.')
+    || (e.date > localDay() && 'That date is in the future.') || '';
+}
+$('form').onsubmit = ev => {
+  ev.preventDefault();
+  if (closing) return; // a double tap must not save twice
+  const e = draft(), before = entries, editing = !!editId;
+  if ($('problem').textContent = check(e)) return;
+  if (!store(editing ? entries.map(x => x.id === e.id ? e : x) : [...entries, e])) return;
+  closeSheet(); render();
+  const seen = filterEntries([e], year, hospital).length;
+  toast((editing ? 'Changes saved' : 'Entry saved') + (seen ? '' : ` to ${e.hospital}, ${e.date.slice(0, 4)}`), before);
+};
+$('del').onclick = () => {
+  if (closing) return;
+  const before = entries;
+  if (store(entries.filter(e => e.id !== editId))) { closeSheet(); render(); toast('Entry deleted', before); }
+};
+
+/* ---------- backup ---------- */
+$('backup').onclick = async () => {
+  const file = new File([JSON.stringify(entries)], `delivery-backup-${localDay()}.json`, {type: 'application/json'});
+  try {
+    if (navigator.canShare?.({files: [file]})) await navigator.share({files: [file]});
+    else {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(file); a.download = file.name; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    }
+    localStorage.setItem('lastBackup', localDay());
+    render(); toast('Backup saved');
+  } catch (err) { if (err.name !== 'AbortError') toast("Couldn't save the backup. Try again."); }
+};
+$('restore').onclick = () => $('file').click();
+$('file').onchange = async () => {
+  const f = $('file').files[0], before = entries;
+  if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    if (!Array.isArray(data)) throw 0;
+    const next = merge(entries, data), n = next.length - entries.length;
+    if (store(next)) { render(); n ? toast(`${plural(n, 'entry', 'entries')} restored`, before) : toast('Everything in that backup is already here'); }
+  } catch { toast("That file isn't a Delivery Tracker backup"); }
+  $('file').value = '';
+};
+
+// Phones keep the app open for days: move the default date and year on, and pick up changes from another tab.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  const now = localDay();
+  $('date').max = now;
+  if (!editId && !dateTouched) $('date').value = now;
+  if (now.slice(0, 4) !== thisYear) { if (year === thisYear) year = now.slice(0, 4); thisYear = now.slice(0, 4); render(); }
+});
+addEventListener('storage', ev => { if (ev.key === KEY) { load(); render(); $('toast').classList.add('off'); } });
+document.addEventListener('touchstart', () => {}, {passive: true}); // iOS Safari only shows :active press states when a touch listener exists
+
+load();
+document.body.offsetWidth; // lay the bars out at zero first so they grow in on launch
+render();
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
