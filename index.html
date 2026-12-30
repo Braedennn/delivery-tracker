@@ -595,16 +595,16 @@ $('del').onclick = () => {
 /* ---------- backup ---------- */
 $('backup').onclick = async () => {
   const file = new File([JSON.stringify(entries)], `delivery-backup-${localDay()}.json`, {type: 'application/json'});
-  try {
-    if (navigator.canShare?.({files: [file]})) await navigator.share({files: [file]});
-    else {
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(file); a.download = file.name; a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-    }
-    localStorage.setItem('lastBackup', localDay());
-    render(); toast('Backup saved');
-  } catch (err) { if (err.name !== 'AbortError') toast("Couldn't save the backup. Try again."); }
+  let shared = false;
+  try { if (navigator.canShare?.({files: [file]})) { await navigator.share({files: [file]}); shared = true; } }
+  catch (err) { if (err.name === 'AbortError') return; } // closed the share menu on purpose; any other failure falls through to a download
+  if (!shared) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(file); a.download = file.name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  }
+  try { localStorage.setItem('lastBackup', localDay()); } catch {}
+  render(); toast(shared ? 'Backup saved' : 'Backup downloaded');
 };
 $('restore').onclick = () => $('file').click();
 $('file').onchange = async () => {
